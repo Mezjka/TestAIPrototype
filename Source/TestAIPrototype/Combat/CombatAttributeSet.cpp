@@ -1,5 +1,7 @@
 #include "Combat/CombatAttributeSet.h"
 #include "GameplayEffectExtension.h"
+#include "AbilitySystemComponent.h"
+#include "Squad/SquadMemberInterface.h"
 
 UCombatAttributeSet::UCombatAttributeSet()
 {
@@ -13,6 +15,18 @@ void UCombatAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCall
 
 	if (Data.EvaluatedData.Attribute == GetHealthAttribute())
 	{
-		SetHealth(FMath::Clamp(GetHealth(), 0.0f, GetMaxHealth()));
+		const float NewHealth = FMath::Clamp(GetHealth(), 0.0f, GetMaxHealth());
+		SetHealth(NewHealth);
+
+		if (NewHealth <= 0.0f)
+		{
+			if (UAbilitySystemComponent* ASC = GetOwningAbilitySystemComponent())
+			{
+				if (AActor* Avatar = ASC->GetAvatarActor(); Avatar && Avatar->Implements<USquadMemberInterface>())
+				{
+					ISquadMemberInterface::Execute_OnSquadMemberDied(Avatar);
+				}
+			}
+		}
 	}
 }

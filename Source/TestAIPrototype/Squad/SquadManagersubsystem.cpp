@@ -1,6 +1,9 @@
 #include "Squad/SquadManagerSubsystem.h"
 #include "Squad/SquadMemberInterface.h"
+#include "EnvironmentQuery/EnvQueryManager.h"
 #include "NavigationSystem.h"
+#include "EnvironmentQuery/EnvQuery.h"
+#include "UObject/ConstructorHelpers.h"
 
 void USquadManagerSubsystem::RegisterMember(AActor* Member)
 {
@@ -44,11 +47,6 @@ void USquadManagerSubsystem::NotifyMemberDied(AActor* Member)
 
 void USquadManagerSubsystem::SetSquadTarget(AActor* NewTarget)
 {
-	//if (CurrentTarget == NewTarget)
-	//{
-	//	return;
-	//}
-
 	CurrentTarget = NewTarget;
 	if (IsValid(CurrentTarget))
 	{
@@ -68,6 +66,7 @@ void USquadManagerSubsystem::RecalculateAssignments()
 {
 	Members.RemoveAll([](const TObjectPtr<AActor>& Actor) { return !IsValid(Actor); });
 	Assignments.Reset(Members.Num());
+	++AssignmentGeneration;
 
 	if (!IsValid(CurrentTarget) || Members.Num() == 0)
 	{
@@ -87,8 +86,140 @@ void USquadManagerSubsystem::RecalculateAssignments()
 		Assignments.Add(Entry);
 	}
 
+	// Сразу отдаём стартовые/фолбэк-слоты, чтобы боты не ждали колбэк EQS
 	BroadcastAssignmentsToMembers();
 	OnSquadUpdated.Broadcast(Assignments);
+
+	// Асинхронно уточняем точки через EQS
+	const uint32 CurrentGen = AssignmentGeneration;
+	for (int32 i = 0; i < Total; ++i)
+	{
+		RequestEQSSlotForIndex(i, CurrentGen);
+	}
+}
+
+void USquadManagerSubsystem::RequestEQSSlotForIndex(int32 MemberIndex, uint32 Generation)
+{
+	if (!Assignments.IsValidIndex(MemberIndex))
+	{
+		return;
+	}
+
+	AActor* Member = Assignments[MemberIndex].Member;
+	UEnvQuery* Query = PickQueryForRole(Assignments[MemberIndex].Role);
+	if (!IsValid(Member) || !Query)
+	{
+		return;
+	}
+
+	FEnvQueryRequest QueryRequest(Query, Member);
+	QueryRequest.Execute(
+		EQSRunMode,
+		FQueryFinishedSignature::CreateUObject(
+			this,
+			&USquadManagerSubsystem::OnEQSQueryFinished,
+			TWeakObjectPtr<AActor>(Member),
+			Generation
+		)
+	);
+}
+
+void USquadManagerSubsystem::OnEQSQueryFinished(
+	TSharedPtr<FEnvQueryResult> Result,
+	TWeakObjectPtr<AActor> MemberWeak,
+	uint32 Generation)
+{
+	if (Generation != AssignmentGeneration || !IsValid(CurrentTarget))
+	{
+		return;
+	}
+
+	AActor* Member = MemberWeak.Get();
+	if (!IsValid(Member))
+	{
+		return;
+	}
+
+	const int32 EntryIndex = Assignments.IndexOfByPredicate(
+		[Member](const FSquadSlotAssignment& Item) { return Item.Member == Member; });
+	if (EntryIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	FVector Fallback = Assignments[EntryIndex].TargetSlotLocation;
+	if (!Result.IsValid() || !Result->IsSuccessful())
+	{
+		return;
+	}
+
+	TArray<FVector> Reserved;
+	Reserved.Reserve(Assignments.Num());
+	for (int32 i = 0; i < Assignments.Num(); ++i)
+	{
+		if (i != EntryIndex)
+		{
+			Reserved.Add(Assignments[i].TargetSlotLocation);
+		}
+	}
+
+	const FVector ChosenLocation = PickNonOverlappingLocation(*Result, Reserved, Fallback);
+	Assignments[EntryIndex].TargetSlotLocation = ChosenLocation;
+
+	if (Member->Implements<USquadMemberInterface>())
+	{
+		ISquadMemberInterface::Execute_OnSquadAssignmentUpdated(
+			Member,
+			Assignments[EntryIndex].Role,
+			ChosenLocation,
+			CurrentTarget);
+	}
+
+	OnSquadUpdated.Broadcast(Assignments);
+}
+
+FVector USquadManagerSubsystem::PickNonOverlappingLocation(
+	const FEnvQueryResult& Result,
+	const TArray<FVector>& ReservedLocations,
+	const FVector& Fallback) const
+{
+	const float MinSpacingSq = FMath::Square(MinSlotSpacing);
+	const int32 NumItems = Result.Items.Num();
+
+	for (int32 i = 0; i < NumItems; ++i)
+	{
+		const FVector Candidate = Result.GetItemAsLocation(i);
+		bool bTooClose = false;
+
+		for (const FVector& Taken : ReservedLocations)
+		{
+			if (FVector::DistSquared(Candidate, Taken) < MinSpacingSq)
+			{
+				bTooClose = true;
+				break;
+			}
+		}
+
+		if (!bTooClose)
+		{
+			return Candidate;
+		}
+	}
+
+	return NumItems > 0 ? Result.GetItemAsLocation(0) : Fallback;
+}
+
+UEnvQuery* USquadManagerSubsystem::PickQueryForRole(ESquadRole Role) const
+{
+	switch (Role)
+	{
+	case ESquadRole::Vanguard:
+		return VanguardQuery;
+	case ESquadRole::Flanker:
+	case ESquadRole::Support:
+	default:
+		return FlankerQuery ? FlankerQuery : VanguardQuery;
+	}
 }
 
 ESquadRole USquadManagerSubsystem::PickRoleForIndex(int32 Index) const
@@ -140,3 +271,21 @@ void USquadManagerSubsystem::BroadcastAssignmentsToMembers()
 		}
 	}
 }
+
+USquadManagerSubsystem::USquadManagerSubsystem()
+{
+	static ConstructorHelpers::FObjectFinder<UEnvQuery> VanguardFinder(
+		TEXT("/Game/MyTestPrototype/EQS/EQS_Vanguard.EQS_Vanguard"));
+	if (VanguardFinder.Succeeded())
+	{
+		VanguardQuery = VanguardFinder.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<UEnvQuery> FlankerFinder(
+		TEXT("/Game/MyTestPrototype/EQS/EQS_Flanker.EQS_Flanker"));
+	if (FlankerFinder.Succeeded())
+	{
+		FlankerQuery = FlankerFinder.Object;
+	}
+}
+

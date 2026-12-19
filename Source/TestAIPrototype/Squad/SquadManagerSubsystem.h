@@ -2,8 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "EnvironmentQuery/EnvQueryTypes.h"
 #include "Squad/SquadTypes.h"
 #include "SquadManagerSubsystem.generated.h"
+
+class UEnvQuery;
 
 UCLASS()
 class TESTAIPROTOTYPE_API USquadManagerSubsystem : public UWorldSubsystem
@@ -11,6 +14,7 @@ class TESTAIPROTOTYPE_API USquadManagerSubsystem : public UWorldSubsystem
 	GENERATED_BODY()
 
 public:
+	USquadManagerSubsystem();
 	UPROPERTY(BlueprintAssignable, Category = "Squad")
 	FOnSquadUpdated OnSquadUpdated;
 
@@ -39,6 +43,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Squad|Formation")
 	float MinSlotSpacing = 120.0f;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Squad|EQS")
+	TObjectPtr<UEnvQuery> VanguardQuery = nullptr;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Squad|EQS")
+	TObjectPtr<UEnvQuery> FlankerQuery = nullptr;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Squad|EQS")
+	TEnumAsByte<EEnvQueryRunMode::Type> EQSRunMode = EEnvQueryRunMode::RandomBest25Pct;
+
 private:
 	UPROPERTY()
 	TArray<TObjectPtr<AActor>> Members;
@@ -49,7 +62,13 @@ private:
 	UPROPERTY()
 	TArray<FSquadSlotAssignment> Assignments;
 
+	uint32 AssignmentGeneration = 0;
+
 	ESquadRole PickRoleForIndex(int32 Index) const;
+	UEnvQuery* PickQueryForRole(ESquadRole Role) const;
 	FVector ComputeSlotLocation(int32 Index, int32 TotalCount, const FVector& TargetLocation) const;
+	FVector PickNonOverlappingLocation(const FEnvQueryResult& Result, const TArray<FVector>& ReservedLocations, const FVector& Fallback) const;
+	void RequestEQSSlotForIndex(int32 MemberIndex, uint32 Generation);
+	void OnEQSQueryFinished(TSharedPtr<FEnvQueryResult> Result, TWeakObjectPtr<AActor> MemberWeak, uint32 Generation);
 	void BroadcastAssignmentsToMembers();
 };

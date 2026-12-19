@@ -8,6 +8,8 @@
 
 class UAbilitySystemComponent;
 class UCombatAttributeSet;
+class UGameplayAbility;
+class UAnimMontage;
 
 UCLASS()
 class TESTAIPROTOTYPE_API ABaseCharacter : public ACharacter, public IAbilitySystemInterface, public ISquadMemberInterface
@@ -18,6 +20,12 @@ public:
 	ABaseCharacter();
 
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+
+	UFUNCTION(BlueprintPure, Category = "Combat")
+	bool IsDead() const { return bIsDead; }
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat")
+	bool bIsDead = false;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Squad")
 	ESquadRole CurrentSquadRole = ESquadRole::None;
@@ -36,12 +44,27 @@ protected:
 	virtual void OnSquadAlertEntered_Implementation(AActor* TargetActor) override;
 	virtual void OnSquadMemberDied_Implementation() override;
 
+	void GrantStartupAbilities();
+	void HandleDeath();
+	void FinishDeathCleanup();
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Squad")
 	bool bAutoRegisterInSquad = false;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "GAS|Abilities")
+	TArray<TSubclassOf<UGameplayAbility>> StartupAbilities;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Death")
+	TArray<TObjectPtr<UAnimMontage>> DeathMontages;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Death")
+	float DestroyAfterDeathDelay = 5.0f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
 	TObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
 
 	UPROPERTY()
 	TObjectPtr<UCombatAttributeSet> AttributeSet;
+
+	FTimerHandle DeathCleanupTimerHandle;
 };

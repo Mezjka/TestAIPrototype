@@ -24,6 +24,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Combat")
 	bool IsDead() const { return bIsDead; }
 
+	UFUNCTION(BlueprintCallable, Category = "Combat|HitReact")
+	void PlayDirectionalHitReact(const FVector& HitOrigin);
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat")
 	bool bIsDead = false;
 
@@ -46,6 +49,7 @@ protected:
 
 	void GrantStartupAbilities();
 	void HandleDeath();
+	void EnableRagdoll();
 	void FinishDeathCleanup();
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Squad")
@@ -58,7 +62,22 @@ protected:
 	TArray<TObjectPtr<UAnimMontage>> DeathMontages;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Death")
+	float RagdollFallbackDelay = 0.6f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Death")
 	float DestroyAfterDeathDelay = 5.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|HitReact")
+	TObjectPtr<UAnimMontage> HitReactFwdMontage;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|HitReact")
+	TObjectPtr<UAnimMontage> HitReactBwdMontage;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|HitReact")
+	TObjectPtr<UAnimMontage> HitReactLeftMontage;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|HitReact")
+	TObjectPtr<UAnimMontage> HitReactRightMontage;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "GAS")
 	TObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
@@ -66,5 +85,6 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UCombatAttributeSet> AttributeSet;
 
+	FTimerHandle RagdollTimerHandle;
 	FTimerHandle DeathCleanupTimerHandle;
 };

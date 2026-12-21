@@ -2,6 +2,7 @@
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemBlueprintLibrary.h"
+#include "Combat/BaseCharacter.h"
 #include "GameplayTagContainer.h"
 #include "GameFramework/Character.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -100,6 +101,16 @@ void UGA_MeleeAttack::ApplyMeleeHit()
 		return;
 	}
 
+	// Защита от ударов сквозь стены (LoS)
+	const FVector TargetChest = HitActor->GetActorLocation() + FVector(0.f, 0.f, 30.f);
+	FHitResult LoSHit;
+	FCollisionQueryParams LoSParams(SCENE_QUERY_STAT(MeleeLoS), false, Avatar);
+	LoSParams.AddIgnoredActor(HitActor);
+	if (GetWorld()->LineTraceSingleByChannel(LoSHit, Start, TargetChest, ECC_Visibility, LoSParams))
+	{
+		return;
+	}
+
 	UAbilitySystemComponent* TargetASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(HitActor);
 	if (!TargetASC)
 	{
@@ -116,10 +127,15 @@ void UGA_MeleeAttack::ApplyMeleeHit()
 	}
 
 	float FinalDamage = BaseDamage;
-	if (BlockTag.IsValid() && TargetASC->HasMatchingGameplayTag(BlockTag))
+	const bool bIsBlocked = BlockTag.IsValid() && TargetASC->HasMatchingGameplayTag(BlockTag);
+	if (bIsBlocked)
 	{
 		FinalDamage *= BlockDamageMultiplier;
 		OnAttackBlocked(HitActor);
+	}
+	else if (ABaseCharacter* TargetCharacter = Cast<ABaseCharacter>(HitActor))
+	{
+		TargetCharacter->PlayDirectionalHitReact(Avatar->GetActorLocation());
 	}
 
 	if (FMath::IsNearlyZero(FinalDamage))

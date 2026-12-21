@@ -14,12 +14,24 @@ EStateTreeRunStatus FSTTask_ActivateMeleeAttack::EnterState(FStateTreeExecutionC
 		return EStateTreeRunStatus::Failed;
 	}
 
-	if (InstanceData.TargetActor)
+	APawn* Pawn = InstanceData.AIController->GetPawn();
+	if (!Pawn)
 	{
-		InstanceData.AIController->SetFocus(InstanceData.TargetActor);
+		return EStateTreeRunStatus::Failed;
 	}
 
-	APawn* Pawn = InstanceData.AIController->GetPawn();
+	if (!InstanceData.TargetActor || InstanceData.TargetActor == Pawn)
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+
+	if (InstanceData.TargetActor->ActorHasTag(FName(TEXT("Enemy"))))
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+
+	InstanceData.AIController->SetFocus(InstanceData.TargetActor);
+
 	IAbilitySystemInterface* ASCInterface = Cast<IAbilitySystemInterface>(Pawn);
 	if (!ASCInterface)
 	{

@@ -4,6 +4,7 @@
 #include "Animation/AnimInstance.h"
 #include "Combat/CombatAttributeSet.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameplayTagContainer.h"
 #include "Squad/SquadManagerSubsystem.h"
@@ -45,6 +46,7 @@ void ABaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (UWorld* World = GetWorld())
 	{
+		World->GetTimerManager().ClearTimer(RagdollTimerHandle);
 		World->GetTimerManager().ClearTimer(DeathCleanupTimerHandle);
 
 		if (bAutoRegisterInSquad && !bIsDead)
@@ -142,18 +144,39 @@ void ABaseCharacter::HandleDeath()
 		Capsule->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	}
 
+	float RagdollDelay = RagdollFallbackDelay;
+
 	if (DeathMontages.Num() > 0)
 	{
 		const int32 Index = FMath::RandRange(0, DeathMontages.Num() - 1);
 		if (UAnimMontage* ChosenMontage = DeathMontages[Index])
 		{
-			PlayAnimMontage(ChosenMontage);
+			const float PlayLength = PlayAnimMontage(ChosenMontage);
+			if (PlayLength > 0.0f)
+			{
+				RagdollDelay = FMath::Max(0.05f, PlayLength - 0.05f);
+			}
 		}
 	}
 
-	if (DestroyAfterDeathDelay > 0.0f)
+	if (UWorld* World = GetWorld())
 	{
-		if (UWorld* World = GetWorld())
+		if (RagdollDelay > 0.0f)
+		{
+			World->GetTimerManager().SetTimer(
+				RagdollTimerHandle,
+				this,
+				&ABaseCharacter::EnableRagdoll,
+				RagdollDelay,
+				false
+			);
+		}
+		else
+		{
+			EnableRagdoll();
+		}
+
+		if (DestroyAfterDeathDelay > 0.0f)
 		{
 			World->GetTimerManager().SetTimer(
 				DeathCleanupTimerHandle,
@@ -166,7 +189,53 @@ void ABaseCharacter::HandleDeath()
 	}
 }
 
+void ABaseCharacter::EnableRagdoll()
+{
+	if (USkeletalMeshComponent* MeshComp = GetMesh())
+	{
+		MeshComp->SetCollisionProfileName(TEXT("Ragdoll"));
+		MeshComp->SetSimulatePhysics(true);
+	}
+}
+
 void ABaseCharacter::FinishDeathCleanup()
 {
 	Destroy();
+}
+
+void ABaseCharacter::PlayDirectionalHitReact(const FVector& HitOrigin)
+{
+	if (bIsDead)
+	{
+		return;
+	}
+
+	const FVector ToAttacker = (HitOrigin - GetActorLocation()).GetSafeNormal2D();
+	if (ToAttacker.IsNearlyZero())
+	{
+		if (HitReactFwdMontage)
+		{
+			PlayAnimMontage(HitReactFwdMontage);
+		}
+		return;
+	}
+
+	const float ForwardDot = FVector::DotProduct(GetActorForwardVector().GetSafeNormal2D(), ToAttacker);
+	const float RightDot = FVector::DotProduct(GetActorRightVector().GetSafeNormal2D(), ToAttacker);
+
+	UAnimMontage* ChosenMontage = nullptr;
+
+	if (FMath::Abs(ForwardDot) >= FMath::Abs(RightDot))
+	{
+		ChosenMontage = (ForwardDot >= 0.0f) ? HitReactFwdMontage : HitReactBwdMontage;
+	}
+	else
+	{
+		ChosenMontage = (RightDot >= 0.0f) ? HitReactRightMontage : HitReactLeftMontage;
+	}
+
+	if (ChosenMontage)
+	{
+		PlayAnimMontage(ChosenMontage);
+	}
 }

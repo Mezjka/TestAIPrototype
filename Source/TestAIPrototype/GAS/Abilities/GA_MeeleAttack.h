@@ -5,6 +5,7 @@
 #include "GA_MeeleAttack.generated.h"
 
 class UAnimMontage;
+class UAnimInstance;
 class UGameplayEffect;
 
 UCLASS()
@@ -21,18 +22,34 @@ public:
 		const FGameplayAbilityActivationInfo ActivationInfo,
 		const FGameplayEventData* TriggerEventData) override;
 
+	virtual void EndAbility(
+		const FGameplayAbilitySpecHandle Handle,
+		const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo,
+		bool bReplicateEndAbility,
+		bool bWasCancelled) override;
+
 protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Animation")
 	TObjectPtr<UAnimMontage> AttackMontage = nullptr;
+
+	// Имя обычного AnimNotify в монтаже (например, BeatPoint)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Animation")
+	FName HitNotifyName = TEXT("BeatPoint");
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Damage")
 	TSubclassOf<UGameplayEffect> DamageEffectClass;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Damage")
-	float AttackRange = 160.f;
+	TArray<TEnumAsByte<EObjectTypeQuery>> TraceObjectTypes;
 
+	// Имя кости или сокета на Mesh, откуда берётся точка сферы (как hand_r в BP)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Damage")
-	float AttackRadius = 65.f;
+	FName TraceBoneName = TEXT("hand_r");
+
+	// Радиус сферы трейса (20.0 -> диаметр 40.0, как в BP)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Damage", meta = (ClampMin = "0.1"))
+	float AttackRadius = 20.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Damage")
 	float BaseDamage = 20.f;
@@ -48,10 +65,18 @@ protected:
 	void OnAttackParried(AActor* TargetActor);
 
 	UFUNCTION()
+	void OnMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointPayload);
+
+	UFUNCTION()
 	void OnMontageCompleted();
 
 	UFUNCTION()
 	void OnMontageCancelled();
 
+	void UnbindNotifyDelegate();
 	void ApplyMeleeHit();
+
+private:
+	TWeakObjectPtr<UAnimInstance> BoundAnimInstance;
+	bool bHitAppliedThisActivation = false;
 };

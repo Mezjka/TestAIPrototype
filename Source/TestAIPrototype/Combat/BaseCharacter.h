@@ -10,6 +10,7 @@ class UAbilitySystemComponent;
 class UCombatAttributeSet;
 class UGameplayAbility;
 class UAnimMontage;
+class UPhysicalAnimationComponent;
 
 UCLASS()
 class TESTAIPROTOTYPE_API ABaseCharacter : public ACharacter, public IAbilitySystemInterface, public ISquadMemberInterface
@@ -49,6 +50,7 @@ protected:
 
 	void GrantStartupAbilities();
 	void HandleDeath();
+	void DisablePhysicalAnimationForDeath();
 	void EnableRagdoll();
 	void FinishDeathCleanup();
 
@@ -61,11 +63,18 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Death")
 	TArray<TObjectPtr<UAnimMontage>> DeathMontages;
 
+	// Для связки с Physical Animation лучше оставить false: сразу уходим в чистый рагдолл
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Death")
-	float RagdollFallbackDelay = 0.6f;
+	bool bPlayDeathMontageBeforeRagdoll = false;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Death")
+	float RagdollFallbackDelay = 0.0f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Death")
 	float DestroyAfterDeathDelay = 5.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Death")
+	FName RagdollCollisionProfileName = TEXT("Ragdoll");
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|HitReact")
 	TObjectPtr<UAnimMontage> HitReactFwdMontage;

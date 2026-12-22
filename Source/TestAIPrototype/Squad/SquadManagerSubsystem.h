@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "EnvironmentQuery/EnvQueryTypes.h"
+#include "TimerManager.h"
 #include "Squad/SquadTypes.h"
 #include "SquadManagerSubsystem.generated.h"
 
@@ -15,6 +16,7 @@ class TESTAIPROTOTYPE_API USquadManagerSubsystem : public UWorldSubsystem
 
 public:
 	USquadManagerSubsystem();
+
 	UPROPERTY(BlueprintAssignable, Category = "Squad")
 	FOnSquadUpdated OnSquadUpdated;
 
@@ -31,12 +33,21 @@ public:
 	void SetSquadTarget(AActor* NewTarget);
 
 	UFUNCTION(BlueprintCallable, Category = "Squad")
+	void ReportTargetPerception(AActor* Member, AActor* Target, bool bSensed);
+
+	UFUNCTION(BlueprintCallable, Category = "Squad")
 	void RecalculateAssignments();
 
 	UFUNCTION(BlueprintPure, Category = "Squad")
 	TArray<FSquadSlotAssignment> GetAssignments() const { return Assignments; }
 
+	UFUNCTION(BlueprintPure, Category = "Squad")
+	AActor* GetCurrentTarget() const { return CurrentTarget; }
+
 protected:
+	UPROPERTY(EditDefaultsOnly, Category = "Squad|Perception", meta = (ClampMin = "0.0"))
+	float TargetLostGraceTime = 3.0f;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Squad|Formation")
 	float FormationRadius = 260.0f;
 
@@ -62,7 +73,14 @@ private:
 	UPROPERTY()
 	TArray<FSquadSlotAssignment> Assignments;
 
+	TSet<TWeakObjectPtr<AActor>> PerceivingMembers;
+	FTimerHandle TargetLostTimerHandle;
 	uint32 AssignmentGeneration = 0;
+
+	void ClearSquadTargetAfterGrace();
+	void CancelTargetLostTimer();
+	void CleanupInvalidPerceivers();
+	void NotifyMembersTargetChanged(AActor* TargetActor);
 
 	ESquadRole PickRoleForIndex(int32 Index) const;
 	UEnvQuery* PickQueryForRole(ESquadRole Role) const;

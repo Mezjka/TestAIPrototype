@@ -23,8 +23,29 @@ void USquadManagerSubsystem::RegisterMember(AActor* Member)
 
 void USquadManagerSubsystem::UnregisterMember(AActor* Member)
 {
+	PerceivingMembers.Remove(Member);
+
 	if (Members.Remove(Member) > 0)
 	{
+		CleanupInvalidPerceivers();
+		if (IsValid(CurrentTarget) && PerceivingMembers.Num() == 0)
+		{
+			if (TargetLostGraceTime <= 0.0f)
+			{
+				ClearSquadTargetAfterGrace();
+			}
+			else if (UWorld* World = GetWorld())
+			{
+				World->GetTimerManager().SetTimer(
+					TargetLostTimerHandle,
+					this,
+					&USquadManagerSubsystem::ClearSquadTargetAfterGrace,
+					TargetLostGraceTime,
+					false
+				);
+			}
+		}
+
 		RecalculateAssignments();
 	}
 }
@@ -41,35 +62,141 @@ void USquadManagerSubsystem::NotifyMemberDied(AActor* Member)
 		ISquadMemberInterface::Execute_OnSquadMemberDied(Member);
 	}
 
-	Members.Remove(Member);
-	RecalculateAssignments();
+	UnregisterMember(Member);
 }
 
 void USquadManagerSubsystem::SetSquadTarget(AActor* NewTarget)
 {
+	const bool bTargetChanged = (CurrentTarget != NewTarget);
 	CurrentTarget = NewTarget;
+
 	if (IsValid(CurrentTarget))
 	{
-		for (AActor* Member : Members)
-		{
-			if (IsValid(Member) && Member->Implements<USquadMemberInterface>())
-			{
-				ISquadMemberInterface::Execute_OnSquadAlertEntered(Member, CurrentTarget);
-			}
-		}
+		CancelTargetLostTimer();
+	}
+	else
+	{
+		CancelTargetLostTimer();
+		PerceivingMembers.Reset();
+	}
+
+	if (bTargetChanged || !IsValid(CurrentTarget))
+	{
+		NotifyMembersTargetChanged(CurrentTarget);
 	}
 
 	RecalculateAssignments();
 }
 
+void USquadManagerSubsystem::ReportTargetPerception(AActor* Member, AActor* Target, bool bSensed)
+{
+	if (!IsValid(Member) || !IsValid(Target))
+	{
+		return;
+	}
+
+	CleanupInvalidPerceivers();
+
+	if (bSensed)
+	{
+		// Если цель сменилась на другого актора — сбрасываем старых наблюдателей
+		if (IsValid(CurrentTarget) && CurrentTarget != Target)
+		{
+			PerceivingMembers.Reset();
+		}
+
+		PerceivingMembers.Add(Member);
+		CancelTargetLostTimer();
+
+		if (CurrentTarget != Target)
+		{
+			SetSquadTarget(Target);
+		}
+		return;
+	}
+
+	PerceivingMembers.Remove(Member);
+
+	if (CurrentTarget != Target)
+	{
+		return;
+	}
+
+	if (PerceivingMembers.Num() > 0)
+	{
+		return;
+	}
+
+	if (TargetLostGraceTime <= 0.0f)
+	{
+		ClearSquadTargetAfterGrace();
+		return;
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(
+			TargetLostTimerHandle,
+			this,
+			&USquadManagerSubsystem::ClearSquadTargetAfterGrace,
+			TargetLostGraceTime,
+			false
+		);
+	}
+}
+
+void USquadManagerSubsystem::ClearSquadTargetAfterGrace()
+{
+	CleanupInvalidPerceivers();
+	if (PerceivingMembers.Num() > 0)
+	{
+		return;
+	}
+
+	SetSquadTarget(nullptr);
+}
+
+void USquadManagerSubsystem::CancelTargetLostTimer()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(TargetLostTimerHandle);
+	}
+}
+
+void USquadManagerSubsystem::CleanupInvalidPerceivers()
+{
+	for (auto It = PerceivingMembers.CreateIterator(); It; ++It)
+	{
+		AActor* Actor = It->Get();
+		if (!IsValid(Actor) || !Members.Contains(Actor))
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void USquadManagerSubsystem::NotifyMembersTargetChanged(AActor* TargetActor)
+{
+	for (AActor* Member : Members)
+	{
+		if (IsValid(Member) && Member->Implements<USquadMemberInterface>())
+		{
+			ISquadMemberInterface::Execute_OnSquadAlertEntered(Member, TargetActor);
+		}
+	}
+}
+
 void USquadManagerSubsystem::RecalculateAssignments()
 {
 	Members.RemoveAll([](const TObjectPtr<AActor>& Actor) { return !IsValid(Actor); });
+	CleanupInvalidPerceivers();
 	Assignments.Reset(Members.Num());
 	++AssignmentGeneration;
 
 	if (!IsValid(CurrentTarget) || Members.Num() == 0)
 	{
+		NotifyMembersTargetChanged(nullptr);
 		OnSquadUpdated.Broadcast(Assignments);
 		return;
 	}
@@ -288,4 +415,3 @@ USquadManagerSubsystem::USquadManagerSubsystem()
 		FlankerQuery = FlankerFinder.Object;
 	}
 }
-

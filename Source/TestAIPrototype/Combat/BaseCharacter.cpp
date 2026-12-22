@@ -7,6 +7,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameplayTagContainer.h"
+#include "PhysicsEngine/PhysicalAnimationComponent.h"
 #include "Squad/SquadManagerSubsystem.h"
 #include "TimerManager.h"
 
@@ -104,6 +105,16 @@ void ABaseCharacter::OnSquadMemberDied_Implementation()
 	HandleDeath();
 }
 
+void ABaseCharacter::DisablePhysicalAnimationForDeath()
+{
+	if (UPhysicalAnimationComponent* PhysAnimComp = FindComponentByClass<UPhysicalAnimationComponent>())
+	{
+		// Обнуляем привязку к мешу, чтобы компонент больше не тянул кости обратно к анимации
+		PhysAnimComp->SetSkeletalMeshComponent(nullptr);
+		PhysAnimComp->Deactivate();
+	}
+}
+
 void ABaseCharacter::HandleDeath()
 {
 	if (bIsDead)
@@ -117,6 +128,8 @@ void ABaseCharacter::HandleDeath()
 
 	if (UWorld* World = GetWorld())
 	{
+		World->GetTimerManager().ClearTimer(RagdollTimerHandle);
+
 		if (USquadManagerSubsystem* SquadManager = World->GetSubsystem<USquadManagerSubsystem>())
 		{
 			SquadManager->UnregisterMember(this);
@@ -144,9 +157,11 @@ void ABaseCharacter::HandleDeath()
 		Capsule->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	}
 
+	DisablePhysicalAnimationForDeath();
+
 	float RagdollDelay = RagdollFallbackDelay;
 
-	if (DeathMontages.Num() > 0)
+	if (bPlayDeathMontageBeforeRagdoll && DeathMontages.Num() > 0)
 	{
 		const int32 Index = FMath::RandRange(0, DeathMontages.Num() - 1);
 		if (UAnimMontage* ChosenMontage = DeathMontages[Index])
@@ -156,6 +171,13 @@ void ABaseCharacter::HandleDeath()
 			{
 				RagdollDelay = FMath::Max(0.05f, PlayLength - 0.05f);
 			}
+		}
+	}
+	else if (USkeletalMeshComponent* MeshComp = GetMesh())
+	{
+		if (UAnimInstance* AnimInst = MeshComp->GetAnimInstance())
+		{
+			AnimInst->Montage_Stop(0.05f);
 		}
 	}
 
@@ -191,11 +213,26 @@ void ABaseCharacter::HandleDeath()
 
 void ABaseCharacter::EnableRagdoll()
 {
-	if (USkeletalMeshComponent* MeshComp = GetMesh())
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	if (!MeshComp)
 	{
-		MeshComp->SetCollisionProfileName(TEXT("Ragdoll"));
-		MeshComp->SetSimulatePhysics(true);
+		return;
 	}
+
+	DisablePhysicalAnimationForDeath();
+
+	if (UAnimInstance* AnimInst = MeshComp->GetAnimInstance())
+	{
+		AnimInst->StopAllMontages(0.0f);
+	}
+
+	// Отвязываем меш от капсулы до включения физики, чтобы он не «тянулся» за старым оффсетом
+	MeshComp->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+	MeshComp->SetCollisionProfileName(RagdollCollisionProfileName);
+	MeshComp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	MeshComp->SetAllBodiesSimulatePhysics(true);
+	MeshComp->SetSimulatePhysics(true);
+	MeshComp->WakeAllRigidBodies();
 }
 
 void ABaseCharacter::FinishDeathCleanup()

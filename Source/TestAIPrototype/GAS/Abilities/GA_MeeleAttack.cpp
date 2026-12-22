@@ -2,6 +2,7 @@
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemBlueprintLibrary.h"
+#include "Animation/AnimInstance.h"
 #include "Combat/BaseCharacter.h"
 #include "GameplayTagContainer.h"
 #include "GameFramework/Character.h"
@@ -10,6 +11,7 @@
 UGA_MeleeAttack::UGA_MeleeAttack()
 {
 	InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
+	TraceObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_Pawn));
 }
 
 void UGA_MeleeAttack::ActivateAbility(
@@ -18,6 +20,8 @@ void UGA_MeleeAttack::ActivateAbility(
 	const FGameplayAbilityActivationInfo ActivationInfo,
 	const FGameplayEventData* TriggerEventData)
 {
+	bHitAppliedThisActivation = false;
+
 	if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
@@ -29,6 +33,18 @@ void UGA_MeleeAttack::ActivateAbility(
 		ApplyMeleeHit();
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, false);
 		return;
+	}
+
+	if (ACharacter* Character = Cast<ACharacter>(GetAvatarActorFromActorInfo()))
+	{
+		if (USkeletalMeshComponent* MeshComp = Character->GetMesh())
+		{
+			if (UAnimInstance* AnimInst = MeshComp->GetAnimInstance())
+			{
+				BoundAnimInstance = AnimInst;
+				AnimInst->OnPlayMontageNotifyBegin.AddDynamic(this, &UGA_MeleeAttack::OnMontageNotifyBegin);
+			}
+		}
 	}
 
 	UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
@@ -51,9 +67,42 @@ void UGA_MeleeAttack::ActivateAbility(
 	MontageTask->OnInterrupted.AddDynamic(this, &UGA_MeleeAttack::OnMontageCancelled);
 	MontageTask->OnCancelled.AddDynamic(this, &UGA_MeleeAttack::OnMontageCancelled);
 	MontageTask->ReadyForActivation();
+}
 
-	// Для прототипа бьём сразу на старте; позже можно вынести в AnimNotify / GameplayEvent
+void UGA_MeleeAttack::OnMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointPayload)
+{
+	if (HitNotifyName.IsNone() || NotifyName != HitNotifyName)
+	{
+		return;
+	}
+
+	if (bHitAppliedThisActivation)
+	{
+		return;
+	}
+
+	bHitAppliedThisActivation = true;
 	ApplyMeleeHit();
+}
+
+void UGA_MeleeAttack::UnbindNotifyDelegate()
+{
+	if (UAnimInstance* AnimInst = BoundAnimInstance.Get())
+	{
+		AnimInst->OnPlayMontageNotifyBegin.RemoveDynamic(this, &UGA_MeleeAttack::OnMontageNotifyBegin);
+	}
+	BoundAnimInstance.Reset();
+}
+
+void UGA_MeleeAttack::EndAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	bool bReplicateEndAbility,
+	bool bWasCancelled)
+{
+	UnbindNotifyDelegate();
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
 void UGA_MeleeAttack::OnMontageCompleted()
@@ -70,24 +119,36 @@ void UGA_MeleeAttack::ApplyMeleeHit()
 {
 	AActor* Avatar = GetAvatarActorFromActorInfo();
 	UAbilitySystemComponent* SourceASC = GetAbilitySystemComponentFromActorInfo();
-	if (!Avatar || !SourceASC)
+	ACharacter* Character = Cast<ACharacter>(Avatar);
+	USkeletalMeshComponent* MeshComp = Character ? Character->GetMesh() : nullptr;
+	if (!Avatar || !SourceASC || !MeshComp)
 	{
 		return;
 	}
 
-	const FVector Start = Avatar->GetActorLocation() + FVector(0.f, 0.f, 30.f);
-	const FVector End = Start + Avatar->GetActorForwardVector() * AttackRange;
+	if (!TraceBoneName.IsNone() && !MeshComp->DoesSocketExist(TraceBoneName))
+	{
+		return;
+	}
+
+	const FVector TraceLocation = !TraceBoneName.IsNone()
+		? MeshComp->GetSocketLocation(TraceBoneName)
+		: MeshComp->GetComponentLocation();
 
 	TArray<AActor*> ActorsToIgnore;
 	ActorsToIgnore.Add(Avatar);
 
+	const TArray<TEnumAsByte<EObjectTypeQuery>>& ObjectTypesToTrace = TraceObjectTypes.Num() > 0
+		? TraceObjectTypes
+		: TArray<TEnumAsByte<EObjectTypeQuery>>{ UEngineTypes::ConvertToObjectType(ECC_Pawn) };
+
 	FHitResult HitResult;
-	const bool bHit = UKismetSystemLibrary::SphereTraceSingle(
+	const bool bHit = UKismetSystemLibrary::SphereTraceSingleForObjects(
 		this,
-		Start,
-		End,
+		TraceLocation,
+		TraceLocation,
 		AttackRadius,
-		UEngineTypes::ConvertToTraceType(ECC_Pawn),
+		ObjectTypesToTrace,
 		false,
 		ActorsToIgnore,
 		EDrawDebugTrace::ForDuration,
@@ -106,7 +167,7 @@ void UGA_MeleeAttack::ApplyMeleeHit()
 	FHitResult LoSHit;
 	FCollisionQueryParams LoSParams(SCENE_QUERY_STAT(MeleeLoS), false, Avatar);
 	LoSParams.AddIgnoredActor(HitActor);
-	if (GetWorld()->LineTraceSingleByChannel(LoSHit, Start, TargetChest, ECC_Visibility, LoSParams))
+	if (GetWorld()->LineTraceSingleByChannel(LoSHit, TraceLocation, TargetChest, ECC_Visibility, LoSParams))
 	{
 		return;
 	}

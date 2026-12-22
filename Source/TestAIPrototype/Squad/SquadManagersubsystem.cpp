@@ -1,13 +1,32 @@
 #include "Squad/SquadManagerSubsystem.h"
 #include "Squad/SquadMemberInterface.h"
+#include "Combat/BaseCharacter.h"
 #include "EnvironmentQuery/EnvQueryManager.h"
 #include "NavigationSystem.h"
 #include "EnvironmentQuery/EnvQuery.h"
 #include "UObject/ConstructorHelpers.h"
 
+bool USquadManagerSubsystem::IsMemberAlive(const AActor* Actor)
+{
+	if (!IsValid(Actor))
+	{
+		return false;
+	}
+
+	if (const ABaseCharacter* BaseChar = Cast<ABaseCharacter>(Actor))
+	{
+		if (BaseChar->IsDead())
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 void USquadManagerSubsystem::RegisterMember(AActor* Member)
 {
-	if (!IsValid(Member) || Members.Contains(Member))
+	if (!IsMemberAlive(Member) || Members.Contains(Member))
 	{
 		return;
 	}
@@ -27,8 +46,24 @@ void USquadManagerSubsystem::UnregisterMember(AActor* Member)
 
 	if (Members.Remove(Member) > 0)
 	{
+		Members.RemoveAll([](const TObjectPtr<AActor>& Actor) { return !IsMemberAlive(Actor); });
 		CleanupInvalidPerceivers();
-		if (IsValid(CurrentTarget) && PerceivingMembers.Num() == 0)
+
+		const bool bLastSurvivorEngaged = bKeepLastSurvivorEngaged && Members.Num() == 1 && IsValid(CurrentTarget);
+		if (bLastSurvivorEngaged)
+		{
+			CancelTargetLostTimer();
+			AActor* Survivor = Members[0];
+			if (!PerceivingMembers.Contains(Survivor))
+			{
+				PerceivingMembers.Add(Survivor);
+			}
+			if (Survivor->Implements<USquadMemberInterface>())
+			{
+				ISquadMemberInterface::Execute_OnSquadAlertEntered(Survivor, CurrentTarget);
+			}
+		}
+		else if (IsValid(CurrentTarget) && PerceivingMembers.Num() == 0)
 		{
 			if (TargetLostGraceTime <= 0.0f)
 			{
@@ -90,7 +125,7 @@ void USquadManagerSubsystem::SetSquadTarget(AActor* NewTarget)
 
 void USquadManagerSubsystem::ReportTargetPerception(AActor* Member, AActor* Target, bool bSensed)
 {
-	if (!IsValid(Member) || !IsValid(Target))
+	if (!IsMemberAlive(Member) || !IsValid(Target))
 	{
 		return;
 	}
@@ -127,6 +162,11 @@ void USquadManagerSubsystem::ReportTargetPerception(AActor* Member, AActor* Targ
 		return;
 	}
 
+	if (bKeepLastSurvivorEngaged && Members.Num() == 1)
+	{
+		return;
+	}
+
 	if (TargetLostGraceTime <= 0.0f)
 	{
 		ClearSquadTargetAfterGrace();
@@ -153,6 +193,11 @@ void USquadManagerSubsystem::ClearSquadTargetAfterGrace()
 		return;
 	}
 
+	if (bKeepLastSurvivorEngaged && Members.Num() == 1 && IsValid(CurrentTarget))
+	{
+		return;
+	}
+
 	SetSquadTarget(nullptr);
 }
 
@@ -169,7 +214,7 @@ void USquadManagerSubsystem::CleanupInvalidPerceivers()
 	for (auto It = PerceivingMembers.CreateIterator(); It; ++It)
 	{
 		AActor* Actor = It->Get();
-		if (!IsValid(Actor) || !Members.Contains(Actor))
+		if (!IsMemberAlive(Actor) || !Members.Contains(Actor))
 		{
 			It.RemoveCurrent();
 		}
@@ -180,7 +225,7 @@ void USquadManagerSubsystem::NotifyMembersTargetChanged(AActor* TargetActor)
 {
 	for (AActor* Member : Members)
 	{
-		if (IsValid(Member) && Member->Implements<USquadMemberInterface>())
+		if (IsMemberAlive(Member) && Member->Implements<USquadMemberInterface>())
 		{
 			ISquadMemberInterface::Execute_OnSquadAlertEntered(Member, TargetActor);
 		}
@@ -189,7 +234,7 @@ void USquadManagerSubsystem::NotifyMembersTargetChanged(AActor* TargetActor)
 
 void USquadManagerSubsystem::RecalculateAssignments()
 {
-	Members.RemoveAll([](const TObjectPtr<AActor>& Actor) { return !IsValid(Actor); });
+	Members.RemoveAll([](const TObjectPtr<AActor>& Actor) { return !IsMemberAlive(Actor); });
 	CleanupInvalidPerceivers();
 	Assignments.Reset(Members.Num());
 	++AssignmentGeneration;
@@ -234,7 +279,7 @@ void USquadManagerSubsystem::RequestEQSSlotForIndex(int32 MemberIndex, uint32 Ge
 
 	AActor* Member = Assignments[MemberIndex].Member;
 	UEnvQuery* Query = PickQueryForRole(Assignments[MemberIndex].Role);
-	if (!IsValid(Member) || !Query)
+	if (!IsMemberAlive(Member) || !Query)
 	{
 		return;
 	}
@@ -262,7 +307,7 @@ void USquadManagerSubsystem::OnEQSQueryFinished(
 	}
 
 	AActor* Member = MemberWeak.Get();
-	if (!IsValid(Member))
+	if (!IsMemberAlive(Member))
 	{
 		return;
 	}
@@ -388,7 +433,7 @@ void USquadManagerSubsystem::BroadcastAssignmentsToMembers()
 {
 	for (const FSquadSlotAssignment& Entry : Assignments)
 	{
-		if (IsValid(Entry.Member) && Entry.Member->Implements<USquadMemberInterface>())
+		if (IsMemberAlive(Entry.Member) && Entry.Member->Implements<USquadMemberInterface>())
 		{
 			ISquadMemberInterface::Execute_OnSquadAssignmentUpdated(
 				Entry.Member,

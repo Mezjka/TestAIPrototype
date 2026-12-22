@@ -48,6 +48,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Squad|Perception", meta = (ClampMin = "0.0"))
 	float TargetLostGraceTime = 3.0f;
 
+	// Если остался 1 боец и цель валидна — не сбрасывать в Patrol по таймеру потери
+	UPROPERTY(EditDefaultsOnly, Category = "Squad|Perception")
+	bool bKeepLastSurvivorEngaged = true;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Squad|Formation")
 	float FormationRadius = 260.0f;
 
@@ -77,6 +81,7 @@ private:
 	FTimerHandle TargetLostTimerHandle;
 	uint32 AssignmentGeneration = 0;
 
+	static bool IsMemberAlive(const AActor* Actor);
 	void ClearSquadTargetAfterGrace();
 	void CancelTargetLostTimer();
 	void CleanupInvalidPerceivers();

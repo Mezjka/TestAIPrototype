@@ -11,8 +11,7 @@ DEFINE_LOG_CATEGORY(LogSquadManager);
 namespace
 {
 	TAutoConsoleVariable<int32> CVarSquadDebugLogs(
-		TEXT("Squad.DebugLogs"),
-		1,
+		TEXT("Squad.DebugLogs"), 1,
 		TEXT("Enable or disable SquadManagerSubsystem logs (0 = off, 1 = on)."),
 		ECVF_Default
 	);
@@ -23,6 +22,7 @@ namespace
 	}
 }
 
+// Debug Log
 #define SQUAD_LOG(Verbosity, Format, ...) \
 	do { \
 		if (bEnableDebugLogs && ShouldLogSquad(this)) \
@@ -168,7 +168,7 @@ void USquadManagerSubsystem::ReportTargetPerception(AActor* Member, AActor* Targ
 
 	if (bSensed)
 	{
-		// Если цель сменилась на другого актора — сбрасываем старых наблюдателей
+		// Reset perceiving members if the target has changed, to avoid keeping old perceivers around
 		if (IsValid(CurrentTarget) && CurrentTarget != Target)
 		{
 			PerceivingMembers.Reset();
@@ -293,7 +293,6 @@ void USquadManagerSubsystem::RecalculateAssignments()
 		SQUAD_LOG(Verbose, TEXT("  Slot[%d]: Member=%s Role=%d Loc=%s"), i, *GetNameSafe(Entry.Member), static_cast<int32>(Entry.Role), *Entry.TargetSlotLocation.ToCompactString());
 	}
 
-	// Сначала отдаём фолбэк-слоты, чтобы боты не ждали ответ EQS
 	BroadcastAssignmentsToMembers();
 	OnSquadUpdated.Broadcast(Assignments);
 

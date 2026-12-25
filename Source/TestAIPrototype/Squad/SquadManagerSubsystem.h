@@ -50,7 +50,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Squad|Perception", meta = (ClampMin = "0.0"))
 	float TargetLostGraceTime = 3.0f;
 
-	// Если остался один боец и цель жива — не сбрасывать в Patrol по таймеру
+	// Patroll Fix
 	UPROPERTY(EditDefaultsOnly, Category = "Squad|Perception")
 	bool bKeepLastSurvivorEngaged = true;
 

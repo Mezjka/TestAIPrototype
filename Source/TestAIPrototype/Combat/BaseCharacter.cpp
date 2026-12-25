@@ -219,7 +219,6 @@ void ABaseCharacter::EnableRagdoll()
 		AnimInst->StopAllMontages(0.0f);
 	}
 
-	// Отвязываем от капсулы до физики, чтобы меш не дёргало за старым оффсетом
 	MeshComp->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 	MeshComp->SetCollisionProfileName(RagdollCollisionProfileName);
 	MeshComp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);

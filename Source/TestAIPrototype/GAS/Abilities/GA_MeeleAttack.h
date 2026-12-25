@@ -33,7 +33,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Animation")
 	TObjectPtr<UAnimMontage> AttackMontage = nullptr;
 
-	// Имя обычного AnimNotify в монтаже (например, BeatPoint)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Animation")
 	FName HitNotifyName = TEXT("BeatPoint");
 
@@ -43,20 +42,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Damage")
 	TArray<TEnumAsByte<EObjectTypeQuery>> TraceObjectTypes;
 
-	// Кость или сокет на Mesh (как hand_r в BP)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Damage")
 	FName TraceBoneName = TEXT("hand_r");
 
-	// Радиус сферы (20.0 -> диаметр 40.0, как было в BP)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Damage", meta = (ClampMin = "0.1"))
-	float AttackRadius = 20.f;
+	float AttackRadius = 20.f; // Sphere radius for melee hit detection
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Damage")
 	float BaseDamage = 20.f;
 
-	// Урон в блок (0.25 от 20 -> -5; 0 -> без урона)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Damage", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float BlockDamageMultiplier = 0.25f;
+	float BlockDamageMultiplier = 0.25f; // 0.25 = 25% damage when blocked, 0 = no damage when parried
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Combat|Reactions")
 	void OnAttackBlocked(AActor* TargetActor);

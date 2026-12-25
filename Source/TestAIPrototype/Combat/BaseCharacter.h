@@ -62,7 +62,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Death")
 	TArray<TObjectPtr<UAnimMontage>> DeathMontages;
 
-	// С PhysAnim лучше оставить false и сразу ронять в рагдолл
+	// With PhysAnim Better False
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Death")
 	bool bPlayDeathMontageBeforeRagdoll = false;
 

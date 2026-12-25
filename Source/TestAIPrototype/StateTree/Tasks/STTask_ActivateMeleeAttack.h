@@ -19,11 +19,11 @@ struct FSTTask_ActivateMeleeAttackInstanceData
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TObjectPtr<AActor> TargetActor = nullptr;
 
-	// Основной список способностей для случайного выбора (правая/левая рука и т.д.)
+	// Список абилок для случайного выбора (правая/левая рука и т.д.)
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	TArray<TSubclassOf<UGameplayAbility>> AbilityClasses;
 
-	// Фоллбэк для старых пресетов в StateTree, если AbilityClasses пуст
+	// Фоллбэк для старых пресетов, если AbilityClasses пуст
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	TSubclassOf<UGameplayAbility> AbilityClass;
 

@@ -8,15 +8,17 @@
 EStateTreeRunStatus FSTTask_ActivateMeleeAttack::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	AAIController* Controller = InstanceData.AIController;
+	APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
+	AActor* Target = InstanceData.TargetActor;
 
-	if (!InstanceData.AIController)
+	if (!Controller || !Pawn || !Target || Target == Pawn || Target->ActorHasTag(TEXT("Enemy")))
 	{
 		return EStateTreeRunStatus::Failed;
 	}
 
 	TArray<TSubclassOf<UGameplayAbility>> Candidates;
 	Candidates.Reserve(InstanceData.AbilityClasses.Num() + 1);
-
 	for (const TSubclassOf<UGameplayAbility>& AbilityClass : InstanceData.AbilityClasses)
 	{
 		if (AbilityClass)
@@ -24,58 +26,33 @@ EStateTreeRunStatus FSTTask_ActivateMeleeAttack::EnterState(FStateTreeExecutionC
 			Candidates.Add(AbilityClass);
 		}
 	}
-
 	if (Candidates.IsEmpty() && InstanceData.AbilityClass)
 	{
 		Candidates.Add(InstanceData.AbilityClass);
 	}
-
 	if (Candidates.IsEmpty())
 	{
 		return EStateTreeRunStatus::Failed;
 	}
 
-	APawn* Pawn = InstanceData.AIController->GetPawn();
-	if (!Pawn)
-	{
-		return EStateTreeRunStatus::Failed;
-	}
-
-	if (!InstanceData.TargetActor || InstanceData.TargetActor == Pawn)
-	{
-		return EStateTreeRunStatus::Failed;
-	}
-
-	if (InstanceData.TargetActor->ActorHasTag(FName(TEXT("Enemy"))))
-	{
-		return EStateTreeRunStatus::Failed;
-	}
-
 	IAbilitySystemInterface* ASCInterface = Cast<IAbilitySystemInterface>(Pawn);
-	if (!ASCInterface)
-	{
-		return EStateTreeRunStatus::Failed;
-	}
-
-	UAbilitySystemComponent* ASC = ASCInterface->GetAbilitySystemComponent();
+	UAbilitySystemComponent* ASC = ASCInterface ? ASCInterface->GetAbilitySystemComponent() : nullptr;
 	if (!ASC)
 	{
 		return EStateTreeRunStatus::Failed;
 	}
 
-	const int32 RandomIndex = FMath::RandRange(0, Candidates.Num() - 1);
-	const TSubclassOf<UGameplayAbility> ChosenAbility = Candidates[RandomIndex];
+	const TSubclassOf<UGameplayAbility> ChosenAbility = Candidates[FMath::RandRange(0, Candidates.Num() - 1)];
+	Controller->SetFocus(Target);
 
-	InstanceData.AIController->SetFocus(InstanceData.TargetActor);
-
-	const bool bActivated = ASC->TryActivateAbilityByClass(ChosenAbility);
-	return bActivated ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Failed;
+	return ASC->TryActivateAbilityByClass(ChosenAbility)
+		? EStateTreeRunStatus::Succeeded
+		: EStateTreeRunStatus::Failed;
 }
 
 void FSTTask_ActivateMeleeAttack::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-
 	if (InstanceData.bClearFocusOnExit && InstanceData.AIController)
 	{
 		InstanceData.AIController->ClearFocus(EAIFocusPriority::Gameplay);

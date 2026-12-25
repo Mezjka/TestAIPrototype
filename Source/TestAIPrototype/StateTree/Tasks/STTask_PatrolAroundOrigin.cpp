@@ -5,12 +5,22 @@
 #include "Navigation/PathFollowingComponent.h"
 #include "AITypes.h"
 
+namespace
+{
+	bool ResolveControllerAndPawn(FSTTask_PatrolAroundOriginInstanceData& Data, AAIController*& OutController, APawn*& OutPawn)
+	{
+		OutController = Data.AIController;
+		OutPawn = OutController ? OutController->GetPawn() : nullptr;
+		return OutController != nullptr && OutPawn != nullptr;
+	}
+}
+
 EStateTreeRunStatus FSTTask_PatrolAroundOrigin::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-	AAIController* Controller = InstanceData.AIController;
-	APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
-	if (!Controller || !Pawn)
+	AAIController* Controller = nullptr;
+	APawn* Pawn = nullptr;
+	if (!ResolveControllerAndPawn(InstanceData, Controller, Pawn))
 	{
 		return EStateTreeRunStatus::Failed;
 	}
@@ -22,13 +32,8 @@ EStateTreeRunStatus FSTTask_PatrolAroundOrigin::EnterState(FStateTreeExecutionCo
 	}
 
 	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(Pawn->GetWorld());
-	if (!NavSys)
-	{
-		return EStateTreeRunStatus::Failed;
-	}
-
 	FNavLocation RandomPoint;
-	if (!NavSys->GetRandomReachablePointInRadius(InstanceData.OriginLocation, InstanceData.PatrolRadius, RandomPoint))
+	if (!NavSys || !NavSys->GetRandomReachablePointInRadius(InstanceData.OriginLocation, InstanceData.PatrolRadius, RandomPoint))
 	{
 		return EStateTreeRunStatus::Failed;
 	}
@@ -56,22 +61,21 @@ EStateTreeRunStatus FSTTask_PatrolAroundOrigin::EnterState(FStateTreeExecutionCo
 EStateTreeRunStatus FSTTask_PatrolAroundOrigin::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
 {
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-	AAIController* Controller = InstanceData.AIController;
-	APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
-	if (!Controller || !Pawn)
+	AAIController* Controller = nullptr;
+	APawn* Pawn = nullptr;
+	if (!ResolveControllerAndPawn(InstanceData, Controller, Pawn))
 	{
 		return EStateTreeRunStatus::Failed;
 	}
 
-	const EPathFollowingStatus::Type Status = Controller->GetMoveStatus();
-	if (Status == EPathFollowingStatus::Idle)
+	if (Controller->GetMoveStatus() != EPathFollowingStatus::Idle)
 	{
-		const float DistSq = FVector::DistSquared(Pawn->GetActorLocation(), InstanceData.CurrentGoal);
-		const float AcceptSq = FMath::Square(InstanceData.AcceptanceRadius + 40.0f);
-		return (DistSq <= AcceptSq) ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Failed;
+		return EStateTreeRunStatus::Running;
 	}
 
-	return EStateTreeRunStatus::Running;
+	const float DistSq = FVector::DistSquared(Pawn->GetActorLocation(), InstanceData.CurrentGoal);
+	const float AcceptSq = FMath::Square(InstanceData.AcceptanceRadius + 40.0f);
+	return (DistSq <= AcceptSq) ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Failed;
 }
 
 void FSTTask_PatrolAroundOrigin::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const

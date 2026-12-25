@@ -9,6 +9,8 @@
 
 class UEnvQuery;
 
+DECLARE_LOG_CATEGORY_EXTERN(LogSquadManager, Log, All);
+
 UCLASS()
 class TESTAIPROTOTYPE_API USquadManagerSubsystem : public UWorldSubsystem
 {
@@ -48,7 +50,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Squad|Perception", meta = (ClampMin = "0.0"))
 	float TargetLostGraceTime = 3.0f;
 
-	// Если остался 1 боец и цель валидна — не сбрасывать в Patrol по таймеру потери
+	// Если остался один боец и цель жива — не сбрасывать в Patrol по таймеру
 	UPROPERTY(EditDefaultsOnly, Category = "Squad|Perception")
 	bool bKeepLastSurvivorEngaged = true;
 
@@ -66,6 +68,9 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Squad|EQS")
 	TEnumAsByte<EEnvQueryRunMode::Type> EQSRunMode = EEnvQueryRunMode::RandomBest25Pct;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Squad|Debug")
+	bool bEnableDebugLogs = true;
 
 private:
 	UPROPERTY()

@@ -35,16 +35,12 @@ void UGA_MeleeAttack::ActivateAbility(
 		return;
 	}
 
-	if (ACharacter* Character = Cast<ACharacter>(GetAvatarActorFromActorInfo()))
+	ACharacter* Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	USkeletalMeshComponent* MeshComp = Character ? Character->GetMesh() : nullptr;
+	if (UAnimInstance* AnimInst = MeshComp ? MeshComp->GetAnimInstance() : nullptr)
 	{
-		if (USkeletalMeshComponent* MeshComp = Character->GetMesh())
-		{
-			if (UAnimInstance* AnimInst = MeshComp->GetAnimInstance())
-			{
-				BoundAnimInstance = AnimInst;
-				AnimInst->OnPlayMontageNotifyBegin.AddDynamic(this, &UGA_MeleeAttack::OnMontageNotifyBegin);
-			}
-		}
+		BoundAnimInstance = AnimInst;
+		AnimInst->OnPlayMontageNotifyBegin.AddDynamic(this, &UGA_MeleeAttack::OnMontageNotifyBegin);
 	}
 
 	UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
@@ -71,12 +67,7 @@ void UGA_MeleeAttack::ActivateAbility(
 
 void UGA_MeleeAttack::OnMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointPayload)
 {
-	if (HitNotifyName.IsNone() || NotifyName != HitNotifyName)
-	{
-		return;
-	}
-
-	if (bHitAppliedThisActivation)
+	if (HitNotifyName.IsNone() || NotifyName != HitNotifyName || bHitAppliedThisActivation)
 	{
 		return;
 	}
@@ -135,12 +126,14 @@ void UGA_MeleeAttack::ApplyMeleeHit()
 		? MeshComp->GetSocketLocation(TraceBoneName)
 		: MeshComp->GetComponentLocation();
 
+	static const TArray<TEnumAsByte<EObjectTypeQuery>> DefaultObjectTypes = {
+		UEngineTypes::ConvertToObjectType(ECC_Pawn)
+	};
+	const TArray<TEnumAsByte<EObjectTypeQuery>>& ObjectTypesToTrace =
+		TraceObjectTypes.Num() > 0 ? TraceObjectTypes : DefaultObjectTypes;
+
 	TArray<AActor*> ActorsToIgnore;
 	ActorsToIgnore.Add(Avatar);
-
-	const TArray<TEnumAsByte<EObjectTypeQuery>>& ObjectTypesToTrace = TraceObjectTypes.Num() > 0
-		? TraceObjectTypes
-		: TArray<TEnumAsByte<EObjectTypeQuery>>{ UEngineTypes::ConvertToObjectType(ECC_Pawn) };
 
 	FHitResult HitResult;
 	const bool bHit = UKismetSystemLibrary::SphereTraceSingleForObjects(
@@ -162,11 +155,11 @@ void UGA_MeleeAttack::ApplyMeleeHit()
 		return;
 	}
 
-	// Защита от ударов сквозь стены (LoS)
+	// Не бьём через стены (LoS)
 	const FVector TargetChest = HitActor->GetActorLocation() + FVector(0.f, 0.f, 30.f);
-	FHitResult LoSHit;
 	FCollisionQueryParams LoSParams(SCENE_QUERY_STAT(MeleeLoS), false, Avatar);
 	LoSParams.AddIgnoredActor(HitActor);
+	FHitResult LoSHit;
 	if (GetWorld()->LineTraceSingleByChannel(LoSHit, TraceLocation, TargetChest, ECC_Visibility, LoSParams))
 	{
 		return;
@@ -188,8 +181,7 @@ void UGA_MeleeAttack::ApplyMeleeHit()
 	}
 
 	float FinalDamage = BaseDamage;
-	const bool bIsBlocked = BlockTag.IsValid() && TargetASC->HasMatchingGameplayTag(BlockTag);
-	if (bIsBlocked)
+	if (BlockTag.IsValid() && TargetASC->HasMatchingGameplayTag(BlockTag))
 	{
 		FinalDamage *= BlockDamageMultiplier;
 		OnAttackBlocked(HitActor);

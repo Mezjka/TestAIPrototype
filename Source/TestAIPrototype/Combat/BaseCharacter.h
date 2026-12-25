@@ -10,7 +10,6 @@ class UAbilitySystemComponent;
 class UCombatAttributeSet;
 class UGameplayAbility;
 class UAnimMontage;
-class UPhysicalAnimationComponent;
 
 UCLASS()
 class TESTAIPROTOTYPE_API ABaseCharacter : public ACharacter, public IAbilitySystemInterface, public ISquadMemberInterface
@@ -63,7 +62,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Death")
 	TArray<TObjectPtr<UAnimMontage>> DeathMontages;
 
-	// Для связки с Physical Animation лучше оставить false: сразу уходим в чистый рагдолл
+	// С PhysAnim лучше оставить false и сразу ронять в рагдолл
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Death")
 	bool bPlayDeathMontageBeforeRagdoll = false;
 

@@ -13,20 +13,23 @@ void UCombatAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCall
 {
 	Super::PostGameplayEffectExecute(Data);
 
-	if (Data.EvaluatedData.Attribute == GetHealthAttribute())
+	if (Data.EvaluatedData.Attribute != GetHealthAttribute())
 	{
-		const float NewHealth = FMath::Clamp(GetHealth(), 0.0f, GetMaxHealth());
-		SetHealth(NewHealth);
+		return;
+	}
 
-		if (NewHealth <= 0.0f)
-		{
-			if (UAbilitySystemComponent* ASC = GetOwningAbilitySystemComponent())
-			{
-				if (AActor* Avatar = ASC->GetAvatarActor(); Avatar && Avatar->Implements<USquadMemberInterface>())
-				{
-					ISquadMemberInterface::Execute_OnSquadMemberDied(Avatar);
-				}
-			}
-		}
+	const float ClampedHealth = FMath::Clamp(GetHealth(), 0.0f, GetMaxHealth());
+	SetHealth(ClampedHealth);
+
+	if (ClampedHealth > 0.0f)
+	{
+		return;
+	}
+
+	UAbilitySystemComponent* ASC = GetOwningAbilitySystemComponent();
+	AActor* Avatar = ASC ? ASC->GetAvatarActor() : nullptr;
+	if (Avatar && Avatar->Implements<USquadMemberInterface>())
+	{
+		ISquadMemberInterface::Execute_OnSquadMemberDied(Avatar);
 	}
 }

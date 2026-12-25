@@ -47,8 +47,9 @@ void ABaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (UWorld* World = GetWorld())
 	{
-		World->GetTimerManager().ClearTimer(RagdollTimerHandle);
-		World->GetTimerManager().ClearTimer(DeathCleanupTimerHandle);
+		FTimerManager& TimerManager = World->GetTimerManager();
+		TimerManager.ClearTimer(RagdollTimerHandle);
+		TimerManager.ClearTimer(DeathCleanupTimerHandle);
 
 		if (bAutoRegisterInSquad && !bIsDead)
 		{
@@ -71,10 +72,11 @@ void ABaseCharacter::GrantStartupAbilities()
 
 	for (const TSubclassOf<UGameplayAbility>& AbilityClass : StartupAbilities)
 	{
-		if (AbilityClass)
+		if (!AbilityClass)
 		{
-			AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(AbilityClass, 1, INDEX_NONE, this));
+			continue;
 		}
+		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(AbilityClass, 1, INDEX_NONE, this));
 	}
 }
 
@@ -109,7 +111,7 @@ void ABaseCharacter::DisablePhysicalAnimationForDeath()
 {
 	if (UPhysicalAnimationComponent* PhysAnimComp = FindComponentByClass<UPhysicalAnimationComponent>())
 	{
-		// Обнуляем привязку к мешу, чтобы компонент больше не тянул кости обратно к анимации
+		// Сбрасываем меш, иначе компонент продолжает тянуть кости обратно
 		PhysAnimComp->SetSkeletalMeshComponent(nullptr);
 		PhysAnimComp->Deactivate();
 	}
@@ -126,7 +128,8 @@ void ABaseCharacter::HandleDeath()
 	CurrentSquadRole = ESquadRole::None;
 	CurrentSquadTarget = nullptr;
 
-	if (UWorld* World = GetWorld())
+	UWorld* World = GetWorld();
+	if (World)
 	{
 		World->GetTimerManager().ClearTimer(RagdollTimerHandle);
 
@@ -160,7 +163,6 @@ void ABaseCharacter::HandleDeath()
 	DisablePhysicalAnimationForDeath();
 
 	float RagdollDelay = RagdollFallbackDelay;
-
 	if (bPlayDeathMontageBeforeRagdoll && DeathMontages.Num() > 0)
 	{
 		const int32 Index = FMath::RandRange(0, DeathMontages.Num() - 1);
@@ -181,33 +183,24 @@ void ABaseCharacter::HandleDeath()
 		}
 	}
 
-	if (UWorld* World = GetWorld())
+	if (!World)
 	{
-		if (RagdollDelay > 0.0f)
-		{
-			World->GetTimerManager().SetTimer(
-				RagdollTimerHandle,
-				this,
-				&ABaseCharacter::EnableRagdoll,
-				RagdollDelay,
-				false
-			);
-		}
-		else
-		{
-			EnableRagdoll();
-		}
+		return;
+	}
 
-		if (DestroyAfterDeathDelay > 0.0f)
-		{
-			World->GetTimerManager().SetTimer(
-				DeathCleanupTimerHandle,
-				this,
-				&ABaseCharacter::FinishDeathCleanup,
-				DestroyAfterDeathDelay,
-				false
-			);
-		}
+	FTimerManager& TimerManager = World->GetTimerManager();
+	if (RagdollDelay > 0.0f)
+	{
+		TimerManager.SetTimer(RagdollTimerHandle, this, &ABaseCharacter::EnableRagdoll, RagdollDelay, false);
+	}
+	else
+	{
+		EnableRagdoll();
+	}
+
+	if (DestroyAfterDeathDelay > 0.0f)
+	{
+		TimerManager.SetTimer(DeathCleanupTimerHandle, this, &ABaseCharacter::FinishDeathCleanup, DestroyAfterDeathDelay, false);
 	}
 }
 
@@ -226,7 +219,7 @@ void ABaseCharacter::EnableRagdoll()
 		AnimInst->StopAllMontages(0.0f);
 	}
 
-	// Отвязываем меш от капсулы до включения физики, чтобы он не «тянулся» за старым оффсетом
+	// Отвязываем от капсулы до физики, чтобы меш не дёргало за старым оффсетом
 	MeshComp->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 	MeshComp->SetCollisionProfileName(RagdollCollisionProfileName);
 	MeshComp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
@@ -257,19 +250,14 @@ void ABaseCharacter::PlayDirectionalHitReact(const FVector& HitOrigin)
 		return;
 	}
 
-	const float ForwardDot = FVector::DotProduct(GetActorForwardVector().GetSafeNormal2D(), ToAttacker);
-	const float RightDot = FVector::DotProduct(GetActorRightVector().GetSafeNormal2D(), ToAttacker);
+	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
+	const FVector Right = GetActorRightVector().GetSafeNormal2D();
+	const float ForwardDot = FVector::DotProduct(Forward, ToAttacker);
+	const float RightDot = FVector::DotProduct(Right, ToAttacker);
 
-	UAnimMontage* ChosenMontage = nullptr;
-
-	if (FMath::Abs(ForwardDot) >= FMath::Abs(RightDot))
-	{
-		ChosenMontage = (ForwardDot >= 0.0f) ? HitReactFwdMontage : HitReactBwdMontage;
-	}
-	else
-	{
-		ChosenMontage = (RightDot >= 0.0f) ? HitReactRightMontage : HitReactLeftMontage;
-	}
+	UAnimMontage* ChosenMontage = (FMath::Abs(ForwardDot) >= FMath::Abs(RightDot))
+		? ((ForwardDot >= 0.0f) ? HitReactFwdMontage : HitReactBwdMontage)
+		: ((RightDot >= 0.0f) ? HitReactRightMontage : HitReactLeftMontage);
 
 	if (ChosenMontage)
 	{

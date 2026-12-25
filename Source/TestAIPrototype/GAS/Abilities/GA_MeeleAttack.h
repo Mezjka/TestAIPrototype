@@ -43,18 +43,18 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Damage")
 	TArray<TEnumAsByte<EObjectTypeQuery>> TraceObjectTypes;
 
-	// Имя кости или сокета на Mesh, откуда берётся точка сферы (как hand_r в BP)
+	// Кость или сокет на Mesh (как hand_r в BP)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Damage")
 	FName TraceBoneName = TEXT("hand_r");
 
-	// Радиус сферы трейса (20.0 -> диаметр 40.0, как в BP)
+	// Радиус сферы (20.0 -> диаметр 40.0, как было в BP)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Damage", meta = (ClampMin = "0.1"))
 	float AttackRadius = 20.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Damage")
 	float BaseDamage = 20.f;
 
-	// Множитель урона при попадании в блок (0.25f от 20.0 -> -5.0; 0.f -> без урона)
+	// Урон в блок (0.25 от 20 -> -5; 0 -> без урона)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Damage", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float BlockDamageMultiplier = 0.25f;
 

@@ -25,4 +25,3 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Squad")
 	void OnSquadMemberDied();
 };
-

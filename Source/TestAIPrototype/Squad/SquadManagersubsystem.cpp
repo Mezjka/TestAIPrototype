@@ -6,6 +6,31 @@
 #include "EnvironmentQuery/EnvQuery.h"
 #include "UObject/ConstructorHelpers.h"
 
+DEFINE_LOG_CATEGORY(LogSquadManager);
+
+namespace
+{
+	TAutoConsoleVariable<int32> CVarSquadDebugLogs(
+		TEXT("Squad.DebugLogs"),
+		1,
+		TEXT("Enable or disable SquadManagerSubsystem logs (0 = off, 1 = on)."),
+		ECVF_Default
+	);
+
+	bool ShouldLogSquad(const USquadManagerSubsystem* Subsystem)
+	{
+		return Subsystem && Subsystem->GetWorld() && CVarSquadDebugLogs.GetValueOnGameThread() != 0;
+	}
+}
+
+#define SQUAD_LOG(Verbosity, Format, ...) \
+	do { \
+		if (bEnableDebugLogs && ShouldLogSquad(this)) \
+		{ \
+			UE_LOG(LogSquadManager, Verbosity, Format, ##__VA_ARGS__); \
+		} \
+	} while (0)
+
 bool USquadManagerSubsystem::IsMemberAlive(const AActor* Actor)
 {
 	if (!IsValid(Actor))
@@ -15,10 +40,7 @@ bool USquadManagerSubsystem::IsMemberAlive(const AActor* Actor)
 
 	if (const ABaseCharacter* BaseChar = Cast<ABaseCharacter>(Actor))
 	{
-		if (BaseChar->IsDead())
-		{
-			return false;
-		}
+		return !BaseChar->IsDead();
 	}
 
 	return true;
@@ -32,6 +54,8 @@ void USquadManagerSubsystem::RegisterMember(AActor* Member)
 	}
 
 	Members.Add(Member);
+	SQUAD_LOG(Log, TEXT("RegisterMember: %s (Total=%d, Target=%s)"), *GetNameSafe(Member), Members.Num(), *GetNameSafe(CurrentTarget));
+
 	if (IsValid(CurrentTarget) && Member->Implements<USquadMemberInterface>())
 	{
 		ISquadMemberInterface::Execute_OnSquadAlertEntered(Member, CurrentTarget);
@@ -44,45 +68,50 @@ void USquadManagerSubsystem::UnregisterMember(AActor* Member)
 {
 	PerceivingMembers.Remove(Member);
 
-	if (Members.Remove(Member) > 0)
+	if (Members.Remove(Member) <= 0)
 	{
-		Members.RemoveAll([](const TObjectPtr<AActor>& Actor) { return !IsMemberAlive(Actor); });
-		CleanupInvalidPerceivers();
-
-		const bool bLastSurvivorEngaged = bKeepLastSurvivorEngaged && Members.Num() == 1 && IsValid(CurrentTarget);
-		if (bLastSurvivorEngaged)
-		{
-			CancelTargetLostTimer();
-			AActor* Survivor = Members[0];
-			if (!PerceivingMembers.Contains(Survivor))
-			{
-				PerceivingMembers.Add(Survivor);
-			}
-			if (Survivor->Implements<USquadMemberInterface>())
-			{
-				ISquadMemberInterface::Execute_OnSquadAlertEntered(Survivor, CurrentTarget);
-			}
-		}
-		else if (IsValid(CurrentTarget) && PerceivingMembers.Num() == 0)
-		{
-			if (TargetLostGraceTime <= 0.0f)
-			{
-				ClearSquadTargetAfterGrace();
-			}
-			else if (UWorld* World = GetWorld())
-			{
-				World->GetTimerManager().SetTimer(
-					TargetLostTimerHandle,
-					this,
-					&USquadManagerSubsystem::ClearSquadTargetAfterGrace,
-					TargetLostGraceTime,
-					false
-				);
-			}
-		}
-
-		RecalculateAssignments();
+		return;
 	}
+
+	Members.RemoveAll([](const TObjectPtr<AActor>& Actor) { return !IsMemberAlive(Actor); });
+	CleanupInvalidPerceivers();
+	SQUAD_LOG(Log, TEXT("UnregisterMember: %s (Remaining=%d, Perceivers=%d)"), *GetNameSafe(Member), Members.Num(), PerceivingMembers.Num());
+
+	const bool bLastSurvivorEngaged = bKeepLastSurvivorEngaged && Members.Num() == 1 && IsValid(CurrentTarget);
+	if (bLastSurvivorEngaged)
+	{
+		CancelTargetLostTimer();
+		AActor* Survivor = Members[0];
+		if (!PerceivingMembers.Contains(Survivor))
+		{
+			PerceivingMembers.Add(Survivor);
+		}
+		SQUAD_LOG(Log, TEXT("Last survivor engaged: %s -> Target=%s"), *GetNameSafe(Survivor), *GetNameSafe(CurrentTarget));
+		if (Survivor->Implements<USquadMemberInterface>())
+		{
+			ISquadMemberInterface::Execute_OnSquadAlertEntered(Survivor, CurrentTarget);
+		}
+	}
+	else if (IsValid(CurrentTarget) && PerceivingMembers.Num() == 0)
+	{
+		if (TargetLostGraceTime <= 0.0f)
+		{
+			ClearSquadTargetAfterGrace();
+		}
+		else if (UWorld* World = GetWorld())
+		{
+			SQUAD_LOG(Log, TEXT("Target lost grace timer started (%.2fs)"), TargetLostGraceTime);
+			World->GetTimerManager().SetTimer(
+				TargetLostTimerHandle,
+				this,
+				&USquadManagerSubsystem::ClearSquadTargetAfterGrace,
+				TargetLostGraceTime,
+				false
+			);
+		}
+	}
+
+	RecalculateAssignments();
 }
 
 void USquadManagerSubsystem::NotifyMemberDied(AActor* Member)
@@ -91,6 +120,8 @@ void USquadManagerSubsystem::NotifyMemberDied(AActor* Member)
 	{
 		return;
 	}
+
+	SQUAD_LOG(Warning, TEXT("NotifyMemberDied: %s -> recalculating roles"), *GetNameSafe(Member));
 
 	if (Member->Implements<USquadMemberInterface>())
 	{
@@ -103,15 +134,17 @@ void USquadManagerSubsystem::NotifyMemberDied(AActor* Member)
 void USquadManagerSubsystem::SetSquadTarget(AActor* NewTarget)
 {
 	const bool bTargetChanged = (CurrentTarget != NewTarget);
+	const AActor* OldTarget = CurrentTarget;
 	CurrentTarget = NewTarget;
 
-	if (IsValid(CurrentTarget))
+	if (bTargetChanged)
 	{
-		CancelTargetLostTimer();
+		SQUAD_LOG(Log, TEXT("SetSquadTarget: %s -> %s"), *GetNameSafe(OldTarget), *GetNameSafe(NewTarget));
 	}
-	else
+
+	CancelTargetLostTimer();
+	if (!IsValid(CurrentTarget))
 	{
-		CancelTargetLostTimer();
 		PerceivingMembers.Reset();
 	}
 
@@ -131,6 +164,7 @@ void USquadManagerSubsystem::ReportTargetPerception(AActor* Member, AActor* Targ
 	}
 
 	CleanupInvalidPerceivers();
+	SQUAD_LOG(Verbose, TEXT("ReportTargetPerception: Member=%s Target=%s Sensed=%d"), *GetNameSafe(Member), *GetNameSafe(Target), bSensed ? 1 : 0);
 
 	if (bSensed)
 	{
@@ -152,12 +186,7 @@ void USquadManagerSubsystem::ReportTargetPerception(AActor* Member, AActor* Targ
 
 	PerceivingMembers.Remove(Member);
 
-	if (CurrentTarget != Target)
-	{
-		return;
-	}
-
-	if (PerceivingMembers.Num() > 0)
+	if (CurrentTarget != Target || PerceivingMembers.Num() > 0)
 	{
 		return;
 	}
@@ -175,6 +204,7 @@ void USquadManagerSubsystem::ReportTargetPerception(AActor* Member, AActor* Targ
 
 	if (UWorld* World = GetWorld())
 	{
+		SQUAD_LOG(Log, TEXT("Perception lost for %s, starting grace timer (%.2fs)"), *GetNameSafe(Target), TargetLostGraceTime);
 		World->GetTimerManager().SetTimer(
 			TargetLostTimerHandle,
 			this,
@@ -198,6 +228,7 @@ void USquadManagerSubsystem::ClearSquadTargetAfterGrace()
 		return;
 	}
 
+	SQUAD_LOG(Log, TEXT("Clearing squad target after grace period"));
 	SetSquadTarget(nullptr);
 }
 
@@ -241,6 +272,7 @@ void USquadManagerSubsystem::RecalculateAssignments()
 
 	if (!IsValid(CurrentTarget) || Members.Num() == 0)
 	{
+		SQUAD_LOG(Log, TEXT("RecalculateAssignments: Gen=%u cleared (Members=%d, Target=%s)"), AssignmentGeneration, Members.Num(), *GetNameSafe(CurrentTarget));
 		NotifyMembersTargetChanged(nullptr);
 		OnSquadUpdated.Broadcast(Assignments);
 		return;
@@ -248,6 +280,7 @@ void USquadManagerSubsystem::RecalculateAssignments()
 
 	const FVector TargetLocation = CurrentTarget->GetActorLocation();
 	const int32 Total = Members.Num();
+	SQUAD_LOG(Log, TEXT("RecalculateAssignments: Gen=%u, Members=%d, Target=%s"), AssignmentGeneration, Total, *GetNameSafe(CurrentTarget));
 
 	for (int32 i = 0; i < Total; ++i)
 	{
@@ -256,13 +289,14 @@ void USquadManagerSubsystem::RecalculateAssignments()
 		Entry.Role = PickRoleForIndex(i);
 		Entry.TargetSlotLocation = ComputeSlotLocation(i, Total, TargetLocation);
 		Assignments.Add(Entry);
+
+		SQUAD_LOG(Verbose, TEXT("  Slot[%d]: Member=%s Role=%d Loc=%s"), i, *GetNameSafe(Entry.Member), static_cast<int32>(Entry.Role), *Entry.TargetSlotLocation.ToCompactString());
 	}
 
-	// Сразу отдаём стартовые/фолбэк-слоты, чтобы боты не ждали колбэк EQS
+	// Сначала отдаём фолбэк-слоты, чтобы боты не ждали ответ EQS
 	BroadcastAssignmentsToMembers();
 	OnSquadUpdated.Broadcast(Assignments);
 
-	// Асинхронно уточняем точки через EQS
 	const uint32 CurrentGen = AssignmentGeneration;
 	for (int32 i = 0; i < Total; ++i)
 	{
@@ -319,9 +353,10 @@ void USquadManagerSubsystem::OnEQSQueryFinished(
 		return;
 	}
 
-	FVector Fallback = Assignments[EntryIndex].TargetSlotLocation;
+	const FVector Fallback = Assignments[EntryIndex].TargetSlotLocation;
 	if (!Result.IsValid() || !Result->IsSuccessful())
 	{
+		SQUAD_LOG(Warning, TEXT("EQS failed/empty for %s (Gen=%u), keeping fallback"), *GetNameSafe(Member), Generation);
 		return;
 	}
 
@@ -337,6 +372,7 @@ void USquadManagerSubsystem::OnEQSQueryFinished(
 
 	const FVector ChosenLocation = PickNonOverlappingLocation(*Result, Reserved, Fallback);
 	Assignments[EntryIndex].TargetSlotLocation = ChosenLocation;
+	SQUAD_LOG(Verbose, TEXT("EQS slot updated: %s Role=%d Gen=%u Loc=%s"), *GetNameSafe(Member), static_cast<int32>(Assignments[EntryIndex].Role), Generation, *ChosenLocation.ToCompactString());
 
 	if (Member->Implements<USquadMemberInterface>())
 	{
